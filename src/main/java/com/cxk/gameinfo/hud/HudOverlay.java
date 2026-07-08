@@ -194,6 +194,14 @@ public class HudOverlay implements HudElement {
         LocalPlayer player = client.player;
         if (player == null) return 0;
         Level world = player.level();
+        // 在下界或末地时，读取主世界的时间
+        if (world.dimension().identifier().equals(Level.NETHER.identifier()) ||
+            world.dimension().identifier().equals(Level.END.identifier())) {
+            var server = client.getSingleplayerServer();
+            if (server != null) {
+                world = server.getLevel(Level.OVERWORLD);
+            }
+        }
 
         long timeOfDay = world.getDefaultClockTime() % 24000;
         // 时间为0的时候对应的是6:00
