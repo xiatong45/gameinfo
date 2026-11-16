@@ -10,6 +10,9 @@
   },
   "license": "All-Rights-Reserved",
   "icon": "assets/gameinfo/icon.png",
+  "custom": {
+    "gameinfo:mod_version": "${mod_version_display}"
+  },
   "environment": "*",
   "entrypoints": {
     "client": [

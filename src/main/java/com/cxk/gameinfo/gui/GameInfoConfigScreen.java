@@ -45,7 +45,7 @@ public class GameInfoConfigScreen extends Screen {
     private Button colorButton;
 
     public GameInfoConfigScreen(Screen parent) {
-        super(Component.literal("游戏信息配置"));
+        super(Component.literal("游戏信息配置 | 版本：" + GameinfoClient.getModVersion()));
         this.parent = parent;
         this.config = GameinfoClient.config;
         saveSnapshot();
