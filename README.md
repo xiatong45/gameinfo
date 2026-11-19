@@ -1,5 +1,5 @@
 26.2版本:
-gradle我用的9.5.1版本
+gradle我用的9.6.1版本
 
 ```properties
 minecraft_version=26.2

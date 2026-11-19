@@ -2,343 +2,455 @@ package com.cxk.gameinfo.gui;
 
 import com.cxk.gameinfo.GameinfoClient;
 import com.cxk.gameinfo.config.GameInfoConfig;
-import java.util.ArrayList;
-import java.util.List;
-import net.minecraft.client.Minecraft;
+import com.cxk.gameinfo.keybind.KeybindHandler;
+import com.mojang.blaze3d.platform.InputConstants;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
 
+/**
+ * 游戏信息配置界面。
+ * <p>
+ * 单页布局：上方「信息开关」为两列开关，下方「其他设置」为位置、颜色、版本和快捷键。
+ * 界面里没有「保存 / 取消」按钮：任何改动都会立刻写进配置文件，ESC 只是退出界面。
+ * 当窗口高度不足以显示全部内容时，可以用鼠标滚轮上下滚动，右侧会显示滚动条。
+ */
 public class GameInfoConfigScreen extends Screen {
     private final Screen parent;
     private GameInfoConfig config;
-    // 配置快照，用于取消时恢复
-    private boolean snapshotShowFPS, snapshotShowTimeAndDays, snapshotShowRealTime;
-    private boolean snapshotShowCoordinates, snapshotShowNetherCoordinates, snapshotShowBiome, snapshotRemark, snapshotShowEquipment;
-    private boolean snapshotEnabled;
-    private int snapshotColor, snapshotXPos, snapshotYPos;
-    private String snapshotVersion;
 
-    // Tab相关
-    private int currentTab = 0;
-    private final List<TabButton> tabButtons = new ArrayList<>();
-    private final String[] tabNames = {"信息开关", "基础设置"};
-    
-    // 信息开关Tab的组件
-    private Button fpsButton;
-    private Button timeButton;
-    private Button realTimeButton;
-    private Button coordButton;
-    private Button netherButton;
-    private Button biomeButton;
-    private Button remarkButton;
-    private Button showEquipmentButton;
+    // 布局常量
+    private static final int CONTENT_TOP = 46;
+    private static final int CONTENT_BOTTOM_MARGIN = 16;
+    private static final int COLUMN_WIDTH = 100;
+    private static final int COLUMN_GAP = 24;
+    private static final int ROW_HEIGHT = 24;
+    private static final int SECTION_TITLE_H = 22;
+    private static final int SECTION_GAP = 16;
+    private static final int SCROLL_STEP = 18;
+    private static final int BUTTON_HEIGHT = 20;
+    private static final int BOTTOM_PADDING = 16;
 
-    private Button enableButton;
-    
-    // 基础设置Tab的组件
+    /** 「其他设置」区共 3 行（X/颜色、Y/版本、快捷键） */
+    private static final int BASIC_ROWS = 3;
+    /** 分区标题在标题区内的下移量（文字顶部相对 baseY） */
+    private static final int SECTION_TITLE_TEXT_OFFSET = 6;
+    /**
+     * 分隔线上下留出的空白。
+     * <p>
+     * 行距是 {@code ROW_HEIGHT}，按钮只有 {@code BUTTON_HEIGHT} 高，
+     * 所以按钮下方本来就有 {@code ROW_HEIGHT - BUTTON_HEIGHT} 的余量；
+     * 把它一起算进去，横线上下看起来才一样长。
+     */
+    private static final int DIVIDER_GAP = SECTION_GAP + (ROW_HEIGHT - BUTTON_HEIGHT);
+
+    // 配色
+    private static final int BG_COLOR = 0xA0000000;
+    private static final int TITLE_COLOR = 0xFFFFD700;
+    private static final int SECTION_COLOR = 0xFFAAFFAA;
+    private static final int LABEL_COLOR = 0xFFFFFFFF;
+    private static final int DIVIDER_COLOR = 0x60FFD700;
+    private static final int SUB_DIVIDER_COLOR = 0x40FFFFFF;
+    private static final int SCROLLBAR_TRACK = 0x40000000;
+    private static final int SCROLLBAR_THUMB = 0xFFFFD700;
+
+    // 「其他设置」区布局
+    private static final int LABEL_GAP = 5;
+    private static final int FIELD_WIDTH_SMALL = 60;
+    private static final int SECOND_GROUP_GAP = 10;
+    private static final int COLOR_BOX_SIZE = 20;
+    private static final int COLOR_BOX_GAP = 4;
+    private static final int COLOR_BTN_W = 100;
+    private static final int KEY_BTN_W = 100;
+    private static final int KEY_RESET_GAP = 6;
+    private static final int RESET_BTN_W = 50;
+    /** 快捷键那一行说明文字与按键按钮之间的间距 */
+    private static final int KEY_LABEL_GAP = 8;
+    /** 快捷键那一行左边的说明文字 */
+    private static final Component OPEN_GUI_LABEL = Component.literal("打开游戏信息GUI");
+
+    // 滚动状态
+    private int scrollOffset = 0;
+    private int contentHeight = 0;
+    private int maxScroll = 0;
+
+    // 控件的基准 Y（未滚动时相对内容顶部的位置）
+    private final Map<AbstractWidget, Integer> widgetBaseY = new HashMap<>();
+
     private EditBox xPosField;
     private EditBox yPosField;
     private EditBox versionField;
     private Button colorButton;
+    private Button keyBindButton;
+    private Button resetKeyButton;
+
+    /** 是否正在等待玩家按下新的快捷键 */
+    private boolean listeningForKey = false;
 
     public GameInfoConfigScreen(Screen parent) {
         super(Component.literal("游戏信息配置 | 版本：" + GameinfoClient.getModVersion()));
         this.parent = parent;
         this.config = GameinfoClient.config;
-        saveSnapshot();
-    }
-
-    private void saveSnapshot() {
-        snapshotShowFPS = config.showFPS;
-        snapshotShowTimeAndDays = config.showTimeAndDays;
-        snapshotShowRealTime = config.showRealTime;
-        snapshotShowCoordinates = config.showCoordinates;
-        snapshotShowNetherCoordinates = config.showNetherCoordinates;
-        snapshotShowBiome = config.showBiome;
-        snapshotRemark = config.remark;
-        snapshotShowEquipment = config.showEquipment;
-        snapshotEnabled = config.enabled;
-        snapshotColor = config.color;
-        snapshotXPos = config.xPos;
-        snapshotYPos = config.yPos;
-        snapshotVersion = config.version;
-    }
-
-    private void restoreSnapshot() {
-        config.showFPS = snapshotShowFPS;
-        config.showTimeAndDays = snapshotShowTimeAndDays;
-        config.showRealTime = snapshotShowRealTime;
-        config.showCoordinates = snapshotShowCoordinates;
-        config.showNetherCoordinates = snapshotShowNetherCoordinates;
-        config.showBiome = snapshotShowBiome;
-        config.remark = snapshotRemark;
-        config.showEquipment = snapshotShowEquipment;
-        config.enabled = snapshotEnabled;
-        config.color = snapshotColor;
-        config.xPos = snapshotXPos;
-        config.yPos = snapshotYPos;
-        config.version = snapshotVersion;
     }
 
     @Override
     protected void init() {
         this.clearWidgets();
-        
-        // 创建Tab按钮
-        createTabButtons();
-        
-        // 根据当前Tab创建内容
-        if (currentTab == 0) {
-            createInfoToggleTab();
-        } else if (currentTab == 1) {
-            createColorSettingTab();
-        }
-        
-        // 创建底部按钮
-        createBottomButtons();
+        this.widgetBaseY.clear();
+        this.scrollOffset = 0;
+        this.listeningForKey = false;
+
+        this.contentHeight = computeContentHeight();
+        int viewHeight = Math.max(0, this.height - CONTENT_TOP - CONTENT_BOTTOM_MARGIN);
+        this.maxScroll = Math.max(0, this.contentHeight - viewHeight);
+
+        createContent();
     }
-    
-    private void createTabButtons() {
-        tabButtons.clear();
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        if (maxScroll > 0) {
+            int newOffset = scrollOffset - (int) (vertical * SCROLL_STEP);
+            newOffset = Math.max(0, Math.min(maxScroll, newOffset));
+            if (newOffset != scrollOffset) {
+                scrollOffset = newOffset;
+                applyScroll();
+                return true;
+            }
+        }
+        return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
+    }
+
+    /** 修改后立刻写盘：界面里没有「保存」按钮 */
+    private void saveConfigNow() {
+        config.saveConfig();
+    }
+
+    // ==================== 布局计算 ====================
+
+    /** 「信息开关」区共 5 行（左列 5 个、右列 4 个开关） */
+    private static final int TOGGLE_ROWS = 5;
+
+    private int computeContentHeight() {
+        return basicSectionContentBaseY() + (BASIC_ROWS - 1) * ROW_HEIGHT + BUTTON_HEIGHT + BOTTOM_PADDING;
+    }
+
+    private int toggleSectionTitleBaseY() {
+        return 0;
+    }
+
+    private int toggleSectionContentBaseY() {
+        return SECTION_TITLE_H;
+    }
+
+    /** 「信息开关」区最后一行按钮的底部（相对内容顶部） */
+    private int toggleSectionContentBottom() {
+        return toggleSectionContentBaseY() + (TOGGLE_ROWS - 1) * ROW_HEIGHT + BUTTON_HEIGHT;
+    }
+
+    /** 分隔线位置：横线上方的留空与下方一致 */
+    private int basicSectionDividerBaseY() {
+        return toggleSectionContentBottom() + DIVIDER_GAP;
+    }
+
+    /** 分区标题文字顶部：横线下方留出与上方一样长的空白 */
+    private int basicSectionTitleTextBaseY() {
+        return basicSectionDividerBaseY() + 1 + DIVIDER_GAP;
+    }
+
+    private int basicSectionTitleBaseY() {
+        return basicSectionTitleTextBaseY() - SECTION_TITLE_TEXT_OFFSET;
+    }
+
+    private int basicSectionContentBaseY() {
+        return basicSectionTitleBaseY() + SECTION_TITLE_H;
+    }
+
+    private int basicSectionTotalWidth() {
+        int versionLabelWidth = this.font.width(versionLabel());
+        return FIELD_WIDTH_SMALL + SECOND_GROUP_GAP + versionLabelWidth + LABEL_GAP + COLOR_BTN_W;
+    }
+
+    private int basicSectionFieldLeft() {
+        return this.width / 2 - basicSectionTotalWidth() / 2;
+    }
+
+    private int basicSectionSecondGroupLeft() {
+        return basicSectionFieldLeft() + FIELD_WIDTH_SMALL + SECOND_GROUP_GAP;
+    }
+
+    /** 快捷键那一行的总宽度（说明文字 + 按键按钮 + 重置按钮） */
+    private int keyRowWidth() {
+        return this.font.width(OPEN_GUI_LABEL) + KEY_LABEL_GAP + KEY_BTN_W + KEY_RESET_GAP + RESET_BTN_W;
+    }
+
+    /** 快捷键那一行整行居中，窄窗口下也不会跑到屏幕外 */
+    private int keyRowLeft() {
+        return this.width / 2 - keyRowWidth() / 2;
+    }
+
+    private static Component versionLabel() {
+        return Component.literal("版本:");
+    }
+
+    // ==================== 控件创建 ====================
+
+    private void addScrolled(AbstractWidget widget, int baseY) {
+        widgetBaseY.put(widget, baseY);
+        widget.setY(CONTENT_TOP + baseY - scrollOffset);
+        this.addRenderableWidget(widget);
+    }
+
+    private void addToggle(String label, Supplier<Boolean> getter, Consumer<Boolean> setter, int x, int baseY) {
+        Button button = GuiHelper.createToggleButton(label, getter, value -> {
+            setter.accept(value);
+            saveConfigNow();
+        }, x, baseY, COLUMN_WIDTH, BUTTON_HEIGHT);
+        addScrolled(button, baseY);
+    }
+
+    private void createContent() {
         int centerX = this.width / 2;
-        int tabWidth = 80;
-        int tabHeight = 20;
-        int startX = centerX - (tabNames.length * tabWidth) / 2;
-        
-        for (int i = 0; i < tabNames.length; i++) {
-            final int tabIndex = i;
-            TabButton tabButton = new TabButton(
-                startX + i * tabWidth, 35, 
-                tabWidth, tabHeight, 
-                tabNames[i], 
-                tabIndex == currentTab,
-                () -> switchTab(tabIndex)
-            );
-            tabButtons.add(tabButton);
-            this.addRenderableWidget(tabButton);
-        }
-    }
-    
-    private void switchTab(int newTab) {
-        if (newTab != currentTab) {
-            currentTab = newTab;
-            this.init();
-        }
-    }
-    
-    private void createInfoToggleTab() {
-        int centerX = this.width / 2;
-        int startY = 80;
-        int buttonWidth = 100;
-        int buttonHeight = 20;
-        int spacing = 25;
-        int sideMargin = 40;
-        
-        // 左列
-        int leftX = centerX - buttonWidth - sideMargin;
-        this.fpsButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "帧数显示", () -> config.showFPS, value -> config.showFPS = value,
-                leftX, startY, buttonWidth, buttonHeight));
+        int leftX = centerX - COLUMN_WIDTH - COLUMN_GAP / 2;
+        int rightX = centerX + COLUMN_GAP / 2;
 
-        this.timeButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "时间显示", () -> config.showTimeAndDays, value -> config.showTimeAndDays = value,
-                leftX, startY + spacing, buttonWidth, buttonHeight));
+        int rowY = toggleSectionContentBaseY();
 
-        this.coordButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "坐标显示", () -> config.showCoordinates, value -> config.showCoordinates = value,
-                leftX, startY + spacing * 2, buttonWidth, buttonHeight));
+        addToggle("帧数显示", () -> config.showFPS, value -> config.showFPS = value, leftX, rowY);
+        addToggle("群系显示", () -> config.showBiome, value -> config.showBiome = value, rightX, rowY);
 
-        this.netherButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "下界坐标", () -> config.showNetherCoordinates, value -> config.showNetherCoordinates = value,
-                leftX, startY + spacing * 3, buttonWidth, buttonHeight));
+        rowY += ROW_HEIGHT;
+        addToggle("时间显示", () -> config.showTimeAndDays, value -> config.showTimeAndDays = value, leftX, rowY);
+        addToggle("装备显示", () -> config.showEquipment, value -> config.showEquipment = value, rightX, rowY);
 
-        this.enableButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "全局显示", () -> config.enabled, value -> {
-                    config.enabled = value;
-                    this.init();
-                    GameinfoClient.logger("全局显示: " + value);
+        rowY += ROW_HEIGHT;
+        addToggle("坐标显示", () -> config.showCoordinates, value -> config.showCoordinates = value, leftX, rowY);
+        addToggle("版本显示", () -> config.remark, value -> config.remark = value, rightX, rowY);
+
+        rowY += ROW_HEIGHT;
+        addToggle("下界坐标", () -> config.showNetherCoordinates, value -> config.showNetherCoordinates = value, leftX, rowY);
+        addToggle("现实时间", () -> config.showRealTime, value -> config.showRealTime = value, rightX, rowY);
+
+        rowY += ROW_HEIGHT;
+        addToggle("全局显示", () -> config.enabled, value -> config.enabled = value, leftX, rowY);
+
+        // 其他设置
+        int basicTop = basicSectionContentBaseY();
+        int fieldLeft = basicSectionFieldLeft();
+        int secondGroupLeft = basicSectionSecondGroupLeft();
+
+        this.xPosField = GuiHelper.createNumberField(
+                this.font, "X位置", () -> config.xPos, value -> {
+                    config.xPos = value;
+                    saveConfigNow();
                 },
-                leftX, startY + spacing * 4, buttonWidth, buttonHeight));
+                fieldLeft, basicTop, FIELD_WIDTH_SMALL, BUTTON_HEIGHT);
+        addScrolled(this.xPosField, basicTop);
 
-        // 右列
-        int rightX = centerX + sideMargin;
-        this.biomeButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "群系显示", () -> config.showBiome, value -> config.showBiome = value,
-                rightX, startY, buttonWidth, buttonHeight));
+        int colorBtnX = secondGroupLeft + COLOR_BOX_SIZE + COLOR_BOX_GAP;
+        this.colorButton = Button.builder(
+                        Component.literal("选择颜色"),
+                        button -> this.minecraft.gui.setScreen(new ColorPickerScreen(this, (color, colorName) -> {
+                            config.color = color;
+                            saveConfigNow();
+                        })))
+                .bounds(colorBtnX, basicTop, COLOR_BTN_W, BUTTON_HEIGHT)
+                .build();
+        addScrolled(this.colorButton, basicTop);
 
-        this.showEquipmentButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "装备显示", () -> config.showEquipment, value -> config.showEquipment = value,
-                rightX, startY + spacing, buttonWidth, buttonHeight));
+        int secondRowY = basicTop + ROW_HEIGHT;
+        this.yPosField = GuiHelper.createNumberField(
+                this.font, "Y位置", () -> config.yPos, value -> {
+                    config.yPos = value;
+                    saveConfigNow();
+                },
+                fieldLeft, secondRowY, FIELD_WIDTH_SMALL, BUTTON_HEIGHT);
+        addScrolled(this.yPosField, secondRowY);
 
-        this.remarkButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "版本显示", () -> config.remark, value -> config.remark = value,
-                rightX, startY + spacing * 2, buttonWidth, buttonHeight));
+        int versionFieldX = secondGroupLeft + this.font.width(versionLabel()) + LABEL_GAP;
+        this.versionField = GuiHelper.createTextField(
+                this.font, "版本号", () -> config.version == null ? "" : config.version, value -> {
+                    config.version = value;
+                    saveConfigNow();
+                },
+                versionFieldX, secondRowY, COLOR_BTN_W, BUTTON_HEIGHT);
+        addScrolled(this.versionField, secondRowY);
 
-        this.realTimeButton = this.addRenderableWidget(GuiHelper.createToggleButton(
-                "现实时间", () -> config.showRealTime, value -> config.showRealTime = value,
-                rightX, startY + spacing * 3, buttonWidth, buttonHeight));
+        // 第三行：打开配置菜单的快捷键 + 重置（整行居中，说明文字 + 按键按钮 + 重置）
+        int keyRowY = basicTop + ROW_HEIGHT * 2;
+        int rowLeft = keyRowLeft();
+        int keyBtnX = rowLeft + this.font.width(OPEN_GUI_LABEL) + KEY_LABEL_GAP;
+        this.keyBindButton = Button.builder(Component.empty(), button -> startListeningForKey())
+                .bounds(keyBtnX, keyRowY, KEY_BTN_W, BUTTON_HEIGHT)
+                .build();
+        addScrolled(this.keyBindButton, keyRowY);
 
-    }
-    
-    private void createColorSettingTab() {
-        int centerX = this.width / 2;
-        int startY = 100;
-        int spacing = 30;
+        this.resetKeyButton = GuiHelper.createButton("重置", () -> {
+            // 恢复默认快捷键 U：改的是原版那个 KeyMapping，所以原版按键设置里也会同步变回 U
+            KeybindHandler.resetOpenGuiKey();
+            this.minecraft.options.save();
+            this.listeningForKey = false;
+            updateKeyBindButton();
+        }, keyBtnX + KEY_BTN_W + KEY_RESET_GAP, keyRowY, RESET_BTN_W, BUTTON_HEIGHT);
+        addScrolled(this.resetKeyButton, keyRowY);
 
-        // 位置设置
-        this.xPosField = this.addRenderableWidget(GuiHelper.createNumberField(
-                this.font, "X位置", () -> config.xPos, value -> config.xPos = value,
-                centerX - 65, startY, 50, 20));
-
-        this.yPosField = this.addRenderableWidget(GuiHelper.createNumberField(
-                this.font, "Y位置", () -> config.yPos, value -> config.yPos = value,
-                centerX + 15, startY, 50, 20));
-
-        // 版本备注输入框
-        this.versionField = new EditBox(this.font, centerX - 65, startY + spacing, 130, 20,
-                Component.literal("版本备注"));
-        this.versionField.setValue(config.version);
-        this.versionField.setResponder(value -> config.version = value);
-        this.addRenderableWidget(this.versionField);
-
-        // 颜色选择按钮
-        this.colorButton = this.addRenderableWidget(Button.builder(
-                Component.literal("选择颜色"),
-                button -> this.minecraft.gui.setScreen(new ColorPickerScreen(this, (color, colorName) -> {
-                    config.color = color;
-                })))
-                .bounds(centerX - 50, startY + spacing * 2, 100, 20)
-                .build());
-    }
-    
-    private void createBottomButtons() {
-        int centerX = this.width / 2;
-        int bottomY = this.height - 40;
-        
-        this.addRenderableWidget(GuiHelper.createButton("保存", () -> {
-            config.saveConfig();
-            this.onClose();
-        }, centerX - 55, bottomY, 50, 20));
-
-        this.addRenderableWidget(GuiHelper.createButton("取消", () -> {
-            // 取消时从快照恢复之前的设置
-            restoreSnapshot();
-            this.onClose();
-        }, centerX + 5, bottomY, 50, 20));
+        updateKeyBindButton();
     }
 
-    @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 绘制半透明背景
-        context.fill(0, 0, this.width, this.height, 0x50000000);
-        
-        super.extractRenderState(context, mouseX, mouseY, delta);
+    // ==================== 快捷键绑定 ====================
 
-        // 绘制标题
-        context.centeredText(this.font, this.title, this.width / 2, 20, 0xFFFFD700);
-        
-        // 绘制Tab内容区域背景
-        int tabContentY = 60;
-        int tabContentHeight = this.height - 110;
-        context.fill(20, tabContentY, this.width - 20, tabContentY + tabContentHeight, 0x20000000);
-//        context.drawBorder(20, tabContentY, this.width - 40, tabContentHeight, 0xFF666666);
+    /** 点快捷键按钮：进入「等待按键」状态，并让输入框失去焦点，免得按字母时又被输入框吃掉 */
+    private void startListeningForKey() {
+        this.listeningForKey = true;
+        this.clearFocus();
+        updateKeyBindButton();
+    }
 
-        // 根据当前Tab绘制特定内容
-        if (currentTab == 0) {
-            renderInfoToggleTab(context);
-        } else if (currentTab == 1) {
-            renderColorSettingTab(context);
+    /** 刷新快捷键按钮上的按键名：等待按键时像原版那样用 > 键名 < 包起来 */
+    private void updateKeyBindButton() {
+        if (this.keyBindButton == null) {
+            return;
+        }
+        Component keyName = KeybindHandler.openGuiKeyBinding.getTranslatedKeyMessage();
+        this.keyBindButton.setMessage(this.listeningForKey
+                ? Component.literal("> ").append(keyName).append(" <")
+                : keyName);
+        if (this.resetKeyButton != null) {
+            // 和原版按键设置一致：当前键位就是默认的 U 时，「重置」变灰不可点
+            this.resetKeyButton.active = !KeybindHandler.isDefaultOpenGuiKey();
         }
     }
-    
-    private void renderInfoToggleTab(GuiGraphicsExtractor context) {
-        int centerX = this.width / 2;
-        context.centeredText(this.font, "选择要显示的信息", centerX, 70, 0xFFAAFFAA);
+
+    private void applyKeyBinding(InputConstants.Key key) {
+        KeybindHandler.openGuiKeyBinding.setKey(key);
+        KeyMapping.resetMapping();
+        this.minecraft.options.save();
+        this.listeningForKey = false;
+        updateKeyBindButton();
     }
-    
-    private void renderColorSettingTab(GuiGraphicsExtractor context) {
-        int centerX = this.width / 2;
-        int startY = 100;
-        int spacing = 30;
-
-        // 绘制标题
-        context.centeredText(this.font, "自定义显示位置、版本、颜色", centerX, 70, 0xFFAAFFAA);
-
-        // 绘制X和Y标签
-        context.text(this.font, "X:", centerX - 85, startY + 6, 0xFFFFFFFF);
-        context.text(this.font, "Y:", centerX - 5, startY + 6, 0xFFFFFFFF);
-
-        // 绘制版本标签
-        context.text(this.font, "版本:", centerX - 95, startY + spacing + 6, 0xFFFFFFFF);
-
-        // 绘制颜色预览
-        int colorSize = 24;
-        int colorX = centerX + 65;
-        int colorY = startY + spacing * 2 - 2;
-
-        context.fill(colorX - 1, colorY - 1, colorX + colorSize + 1, colorY + colorSize + 1, 0xFF000000);
-        context.fill(colorX, colorY, colorX + colorSize, colorY + colorSize, config.color);
-    }
-
 
     @Override
-    public boolean isPauseScreen() {
-        return true;
-    }
-    
-    // Tab按钮类
-    
-@Override
-    public boolean keyPressed(net.minecraft.client.input.KeyEvent keyEvent) {
-        if (keyEvent.key() == 256) { // ESC
-            restoreSnapshot();
-            this.onClose();
+    public boolean keyPressed(KeyEvent keyEvent) {
+        if (this.listeningForKey) {
+            if (keyEvent.isEscape()) {
+                // ESC 只取消这次绑定，不会退出界面
+                this.listeningForKey = false;
+                updateKeyBindButton();
+                return true;
+            }
+            applyKeyBinding(InputConstants.getKey(keyEvent));
             return true;
         }
         return super.keyPressed(keyEvent);
     }
 
     @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (this.listeningForKey) {
+            if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                // 左键取消绑定，和原版一样
+                this.listeningForKey = false;
+                updateKeyBindButton();
+                return true;
+            }
+            applyKeyBinding(InputConstants.Type.MOUSE.getOrCreate(event.button()));
+            return true;
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    private void applyScroll() {
+        for (Map.Entry<AbstractWidget, Integer> entry : widgetBaseY.entrySet()) {
+            entry.getKey().setY(CONTENT_TOP + entry.getValue() - scrollOffset);
+        }
+    }
+
+    // ==================== 渲染 ====================
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        context.fill(0, 0, this.width, this.height, BG_COLOR);
+
+        int centerX = this.width / 2;
+        context.centeredText(this.font, this.title, centerX, 18, TITLE_COLOR);
+        context.fill(centerX - 100, 34, centerX + 100, 35, DIVIDER_COLOR);
+
+        int contentBottom = Math.max(CONTENT_TOP, this.height - CONTENT_BOTTOM_MARGIN);
+
+        // 内容区域裁剪，滚动时控件不会画到标题上
+        context.enableScissor(0, CONTENT_TOP - 4, this.width, contentBottom);
+
+        super.extractRenderState(context, mouseX, mouseY, delta);
+
+        int toggleTitleY = CONTENT_TOP + toggleSectionTitleBaseY() + SECTION_TITLE_TEXT_OFFSET - scrollOffset;
+        context.centeredText(this.font, Component.literal("信息开关"), centerX, toggleTitleY, SECTION_COLOR);
+
+        // 其他设置：横线上下留出一样长的空白
+        int dividerY = CONTENT_TOP + basicSectionDividerBaseY() - scrollOffset;
+        int basicTitleY = CONTENT_TOP + basicSectionTitleBaseY() + SECTION_TITLE_TEXT_OFFSET - scrollOffset;
+        context.fill(centerX - 120, dividerY, centerX + 120, dividerY + 1, SUB_DIVIDER_COLOR);
+        context.centeredText(this.font, Component.literal("其他设置"), centerX, basicTitleY, SECTION_COLOR);
+
+        int basicTop = CONTENT_TOP + basicSectionContentBaseY() - scrollOffset;
+        int fieldLeft = basicSectionFieldLeft();
+        int secondGroupLeft = basicSectionSecondGroupLeft();
+
+        // X 标签挨在输入框左边，颜色预览夹在两组控件中间
+        Component xLabel = Component.literal("X:");
+        context.text(this.font, xLabel, fieldLeft - LABEL_GAP - this.font.width(xLabel), basicTop + 6, LABEL_COLOR);
+
+        context.fill(secondGroupLeft - 1, basicTop - 1,
+                secondGroupLeft + COLOR_BOX_SIZE + 1, basicTop + COLOR_BOX_SIZE + 1, 0xFF000000);
+        context.fill(secondGroupLeft, basicTop,
+                secondGroupLeft + COLOR_BOX_SIZE, basicTop + COLOR_BOX_SIZE, config.color);
+
+        int secondRowY = basicTop + ROW_HEIGHT;
+
+        Component yLabel = Component.literal("Y:");
+        context.text(this.font, yLabel, fieldLeft - LABEL_GAP - this.font.width(yLabel), secondRowY + 6, LABEL_COLOR);
+
+        context.text(this.font, versionLabel(), secondGroupLeft, secondRowY + 6, LABEL_COLOR);
+
+        int keyRowY = basicTop + ROW_HEIGHT * 2;
+        context.text(this.font, OPEN_GUI_LABEL, keyRowLeft(), keyRowY + 6, LABEL_COLOR);
+
+        if (maxScroll > 0) {
+            int barX = this.width - 10;
+            int barTop = CONTENT_TOP;
+            int barHeight = contentBottom - barTop;
+            context.fill(barX, barTop, barX + 4, contentBottom, SCROLLBAR_TRACK);
+            int thumbHeight = Math.max(20, barHeight * barHeight / (barHeight + maxScroll));
+            int thumbTop = barTop + (barHeight - thumbHeight) * scrollOffset / maxScroll;
+            context.fill(barX, thumbTop, barX + 4, thumbTop + thumbHeight, SCROLLBAR_THUMB);
+        }
+
+        context.disableScissor();
+    }
+
+    /**
+     * 关闭界面。
+     * <p>
+     * 界面里的改动都是即时保存的，所以 ESC / 退出只是回到上一界面，不会撤销任何东西。
+     */
+    @Override
     public void onClose() {
         this.minecraft.gui.setScreen(this.parent);
     }
 
-private static class TabButton extends Button {
-        private final boolean isActive;
-        
-        public TabButton(int x, int y, int width, int height, String text, boolean isActive, Runnable onPress) {
-            super(x, y, width, height, net.minecraft.network.chat.Component.literal(text), button -> onPress.run(), DEFAULT_NARRATION);
-            this.isActive = isActive;
-        }
-        
-        @Override
-        protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks) {
-            // 根据状态选择颜色
-            int bgColor = isActive ? 0xFF4A4A4A : 0xFF2A2A2A;
-            int borderColor = isActive ? 0xFFFFFFFF : 0xFF666666;
-            int textColor = isActive ? 0xFFFFD700 : 0xFFCCCCCC;
-
-            if (this.isHovered() && !isActive) {
-                bgColor = 0xFF3A3A3A;
-            }
-
-            // 绘制Tab背景
-            context.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, bgColor);
-
-            // 绘制边框（活跃Tab不绘制底边）
-//            context.drawBorder(this.getX(), this.getY(), this.width, this.height, borderColor);
-            if (isActive) {
-                context.fill(this.getX() + 1, this.getY() + this.height - 1, this.getX() + this.width - 1, this.getY() + this.height, bgColor);
-            }
-
-            // 绘制文本
-            int textX = this.getX() + this.width / 2;
-            int textY = this.getY() + (this.height - 8) / 2;
-            context.centeredText(Minecraft.getInstance().font, this.getMessage(), textX, textY, textColor);
-        }
+    @Override
+    public boolean isPauseScreen() {
+        return true;
     }
 }
-    
+

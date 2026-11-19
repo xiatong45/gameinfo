@@ -22,14 +22,18 @@ public class GuiHelper {
      */
     public static Button createToggleButton(String labelPrefix, Supplier<Boolean> getter, Consumer<Boolean> setter, int x, int y, int width, int height) {
         return Button.builder(
-                Component.literal(labelPrefix + " " + (getter.get() ? "✓" : "✗")),
+                buildToggleLabel(labelPrefix, getter.get()),
                 button -> {
                     boolean newValue = !getter.get();
                     setter.accept(newValue);
-                    button.setMessage(Component.literal(labelPrefix + " " + (newValue ? "✓" : "✗")));
+                    button.setMessage(buildToggleLabel(labelPrefix, newValue));
                 })
                 .bounds(x, y, width, height)
                 .build();
+    }
+
+    private static Component buildToggleLabel(String labelPrefix, boolean value) {
+        return Component.literal(labelPrefix + ": " + (value ? "开" : "关"));
     }
 
     /**

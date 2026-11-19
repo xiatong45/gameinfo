@@ -16,7 +16,7 @@ public class GameInfoConfig {
     public boolean showTimeAndDays = true; // 是否显示时间
     public boolean showRealTime = false; // 是否显示现实时间
     public boolean showCoordinates = true; // 是否显示坐标
-    public boolean showNetherCoordinates = true; // 是否显示下届坐标
+    public boolean showNetherCoordinates = true; // 是否显示下界坐标
     public boolean showBiome = false; // 是否显示群系
     public int color = 0xFF55FFFF; // 文字颜色（默认蓝色）
     public Integer xPos = 3; // x 坐标
