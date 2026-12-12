@@ -7,7 +7,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.CommonColors;
 
-public class ColorPickerScreen extends Screen {
+public class ColorPickerScreen extends CompatScreen {
     private final Screen parent;
     private final ColorSelectedCallback callback;
 
@@ -124,12 +124,13 @@ public class ColorPickerScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    protected void renderBeforeWidgets(GuiGraphicsExtractor context) {
         // 绘制半透明背景
         context.fill(0, 0, this.width, this.height, 0x80000000);
+    }
 
-        super.extractRenderState(context, mouseX, mouseY, delta);
-
+    @Override
+    protected void renderAfterWidgets(GuiGraphicsExtractor context) {
         // 绘制标题
         context.centeredText(this.font, this.title, this.width / 2, 20, 0xFFFFD700);
 
@@ -190,8 +191,23 @@ public class ColorPickerScreen extends Screen {
             this.color = color;
         }
 
+        /** 26.4 的单参版本 */
         @Override
-        protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float deltaTicks) {
+        protected void extractContents(GuiGraphicsExtractor context) {
+            renderColorBox(context);
+        }
+
+        /**
+         * 26.2 / 26.3 的四参版本。
+         * <p>
+         * 旧版本里 {@code AbstractButton.extractContents(GuiGraphicsExtractor, int, int, float)}
+         * 才是抽像方法，必须实现它，按钮才会画出颜色；26.4 上没有这个方法，不会被调用。
+         */
+        protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float partialTick) {
+            renderColorBox(context);
+        }
+
+        private void renderColorBox(GuiGraphicsExtractor context) {
             // 绘制颜色方块
             context.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, this.color);
         }

@@ -1,5 +1,5 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.16-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
     id 'maven-publish'
 }
 
@@ -22,10 +22,10 @@ dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     implementation "net.fabricmc:fabric-loader:${project.loader_version}"
     implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-    implementation "com.terraformersmc:modmenu:20.0.0-alpha.1"
+    implementation "com.terraformersmc:modmenu:22.0.0-alpha.7"
 }
 
-// 界面显示用的模组版本：去掉“-游戏版本”后缀（如 2.7-26.2 -> 2.7）。
+// 界面显示用的模组版本：去掉游戏版本后缀（如 2.7-mc26.2-26.4 -> 2.7）。
 // 它在构建时就算好并写进 fabric.mod.json，和运行时的游戏版本无关，
 // 所以这个模组放进任意版本的游戏里，界面都只显示模组版本。
 def displayVersion = project.mod_version
@@ -33,6 +33,7 @@ def minecraftVersionSuffix = "-${project.minecraft_version}"
 if (displayVersion.endsWith(minecraftVersionSuffix)) {
     displayVersion = displayVersion.substring(0, displayVersion.length() - minecraftVersionSuffix.length())
 }
+displayVersion = displayVersion.replaceFirst(/-mc[0-9].*$/, '').replaceFirst(/-[0-9]+\.[0-9].*$/, '')
 
 processResources {
     inputs.property "version", project.version

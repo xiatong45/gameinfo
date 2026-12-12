@@ -17,7 +17,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * 游戏信息配置界面。
@@ -26,7 +25,7 @@ import org.lwjgl.glfw.GLFW;
  * 界面里没有「保存 / 取消」按钮：任何改动都会立刻写进配置文件，ESC 只是退出界面。
  * 当窗口高度不足以显示全部内容时，可以用鼠标滚轮上下滚动，右侧会显示滚动条。
  */
-public class GameInfoConfigScreen extends Screen {
+public class GameInfoConfigScreen extends CompatScreen {
     private final Screen parent;
     private GameInfoConfig config;
 
@@ -79,6 +78,15 @@ public class GameInfoConfigScreen extends Screen {
     private static final int KEY_LABEL_GAP = 8;
     /** 快捷键那一行左边的说明文字 */
     private static final Component OPEN_GUI_LABEL = Component.literal("打开游戏信息GUI");
+
+    /**
+     * 鼠标左键的按键编号。
+     * <p>
+     * 26.4 起客户端 classpath 里不再有 {@code org.lwjgl.glfw}，{@code GLFW_MOUSE_BUTTON_LEFT}
+     * 用不了；而 {@code MouseButtonEvent.isLeftMouse()} 是 26.4 才有的方法，26.2 / 26.3 上没有，
+     * 直接调用会在旧版本上崩。GLFW 里左键的编号恒为 0，所以这里自己声明，三个版本通用。
+     */
+    private static final int LEFT_MOUSE_BUTTON = 0;
 
     // 滚动状态
     private int scrollOffset = 0;
@@ -358,7 +366,7 @@ public class GameInfoConfigScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (this.listeningForKey) {
-            if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            if (event.button() == LEFT_MOUSE_BUTTON) {
                 // 左键取消绑定，和原版一样
                 this.listeningForKey = false;
                 updateKeyBindButton();
@@ -378,20 +386,27 @@ public class GameInfoConfigScreen extends Screen {
 
     // ==================== 渲染 ====================
 
+    /** 内容区域的底部：裁剪区和滚动条共用 */
+    private int contentBottom() {
+        return Math.max(CONTENT_TOP, this.height - CONTENT_BOTTOM_MARGIN);
+    }
+
     @Override
-    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+    protected void renderBeforeWidgets(GuiGraphicsExtractor context) {
         context.fill(0, 0, this.width, this.height, BG_COLOR);
 
         int centerX = this.width / 2;
         context.centeredText(this.font, this.title, centerX, 18, TITLE_COLOR);
         context.fill(centerX - 100, 34, centerX + 100, 35, DIVIDER_COLOR);
 
-        int contentBottom = Math.max(CONTENT_TOP, this.height - CONTENT_BOTTOM_MARGIN);
+        // 内容区域裁剪，滚动时控件不会画到标题上（在 renderAfterWidgets 里关掉）
+        context.enableScissor(0, CONTENT_TOP - 4, this.width, contentBottom());
+    }
 
-        // 内容区域裁剪，滚动时控件不会画到标题上
-        context.enableScissor(0, CONTENT_TOP - 4, this.width, contentBottom);
-
-        super.extractRenderState(context, mouseX, mouseY, delta);
+    @Override
+    protected void renderAfterWidgets(GuiGraphicsExtractor context) {
+        int centerX = this.width / 2;
+        int contentBottom = contentBottom();
 
         int toggleTitleY = CONTENT_TOP + toggleSectionTitleBaseY() + SECTION_TITLE_TEXT_OFFSET - scrollOffset;
         context.centeredText(this.font, Component.literal("信息开关"), centerX, toggleTitleY, SECTION_COLOR);

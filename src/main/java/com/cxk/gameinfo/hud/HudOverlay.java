@@ -60,8 +60,24 @@ public class HudOverlay implements HudElement {
         System.out.println("[DEBUG]： " + message);
     }
 
+    /** 26.4 的 HUD 渲染入口。 */
     @Override
-    public void extractRenderState(GuiGraphicsExtractor drawContext, DeltaTracker tickCounter) {
+    public void extractRenderState(GuiGraphicsExtractor drawContext) {
+        renderHud(drawContext);
+    }
+
+    /**
+     * 26.2 / 26.3 的 HUD 渲染入口。
+     * <p>
+     * 这两个版本的 {@code HudElement} 里抽像方法是
+     * {@code extractRenderState(GuiGraphicsExtractor, DeltaTracker)}，必须实现它 HUD 才会画出来；
+     * 26.4 的接口已经改成单参版本、没有这个方法，所以这里不能加 {@code @Override}。
+     */
+    public void extractRenderState(GuiGraphicsExtractor drawContext, DeltaTracker deltaTracker) {
+        renderHud(drawContext);
+    }
+
+    private void renderHud(GuiGraphicsExtractor drawContext) {
         if (textRenderer == null) {
             textRenderer = client.font; // 确保文本渲染器已初始化
             if (textRenderer == null) {
