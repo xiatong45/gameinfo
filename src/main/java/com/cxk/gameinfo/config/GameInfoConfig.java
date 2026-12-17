@@ -68,7 +68,7 @@ public class GameInfoConfig {
             showCoordinates = Boolean.parseBoolean(properties.getProperty("showCoordinates", "true"));
             showNetherCoordinates = Boolean.parseBoolean(properties.getProperty("showNetherCoordinates", "true"));
             showBiome = Boolean.parseBoolean(properties.getProperty("showBiome", "false"));
-            color = (int) Long.parseLong(properties.getProperty("color", "0xFF55FFFF").replace("0x", ""), 16);
+            color = HexUtil.parseColor(properties.getProperty("color", "55FFFF"), 0xFF55FFFF);
             xPos = Integer.parseInt(properties.getProperty("xPos", "3"));
             yPos = Integer.parseInt(properties.getProperty("yPos", "3"));
             remark = Boolean.parseBoolean(properties.getProperty("remark", "true"));
@@ -85,7 +85,7 @@ public class GameInfoConfig {
             if (!properties.containsKey("showCoordinates")) { properties.setProperty("showCoordinates", "true"); missing = true; }
             if (!properties.containsKey("showNetherCoordinates")) { properties.setProperty("showNetherCoordinates", "true"); missing = true; }
             if (!properties.containsKey("showBiome")) { properties.setProperty("showBiome", "false"); missing = true; }
-            if (!properties.containsKey("color")) { properties.setProperty("color", "0xFF55FFFF"); missing = true; }
+            if (!properties.containsKey("color")) { properties.setProperty("color", "55FFFF"); missing = true; }
             if (!properties.containsKey("xPos")) { properties.setProperty("xPos", "3"); missing = true; }
             if (!properties.containsKey("yPos")) { properties.setProperty("yPos", "3"); missing = true; }
             if (!properties.containsKey("remark")) { properties.setProperty("remark", "true"); missing = true; }
@@ -93,6 +93,13 @@ public class GameInfoConfig {
             if (!properties.containsKey("version")) { properties.setProperty("version", SharedConstants.getCurrentVersion().name()); missing = true; }
             if (!properties.containsKey("showEquipment")) { properties.setProperty("showEquipment", "true"); missing = true; }
             if (!properties.containsKey("enabled")) { properties.setProperty("enabled", "true"); missing = true; }
+
+            // 旧版配置文件中的 ARGB（如 0xFF55FFFF）或非规范写法，迁移为 6 位 RGB 并写回
+            String rawColor = properties.getProperty("color");
+            if (rawColor != null && !rawColor.equals(HexUtil.toRgbHex(color))) {
+                properties.setProperty("color", HexUtil.toRgbHex(color));
+                missing = true;
+            }
 
             if (missing) {
                 // 确保 config 目录存在
@@ -117,7 +124,7 @@ public class GameInfoConfig {
         properties.setProperty("showCoordinates", Boolean.toString(showCoordinates));
         properties.setProperty("showNetherCoordinates", Boolean.toString(showNetherCoordinates));
         properties.setProperty("showBiome", Boolean.toString(showBiome));
-        properties.setProperty("color", HexUtil.toHex(color));
+        properties.setProperty("color", HexUtil.toRgbHex(color));
         properties.setProperty("xPos", xPos.toString());
         properties.setProperty("yPos", yPos.toString());
         properties.setProperty("remark", Boolean.toString(remark));

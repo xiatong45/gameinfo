@@ -268,8 +268,8 @@ public class GameInfoConfigScreen extends CompatScreen {
 
         int colorBtnX = secondGroupLeft + COLOR_BOX_SIZE + COLOR_BOX_GAP;
         this.colorButton = Button.builder(
-                        Component.literal("选择颜色"),
-                        button -> this.minecraft.gui.setScreen(new ColorPickerScreen(this, (color, colorName) -> {
+                        Component.literal("修改颜色"),
+                        button -> this.minecraft.gui.setScreen(new ColorPickerScreen(this, config.color, (color, colorName) -> {
                             config.color = color;
                             saveConfigNow();
                         })))
@@ -468,4 +468,3 @@ public class GameInfoConfigScreen extends CompatScreen {
         return true;
     }
 }
-
